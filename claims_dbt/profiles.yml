@@ -4,7 +4,7 @@ claims_dbt:
     dev:
       type: snowflake
       role: SYSADMIN
-      warehouse: PRACTICE_WH
+      warehouse: CLAIMS_WH
       database: CLAIMS_DB
       schema: DBT
       threads: 8

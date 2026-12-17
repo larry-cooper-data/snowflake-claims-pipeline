@@ -1,12 +1,12 @@
 /* =====================================================================
    01_create_raw_tables.sql
-   Raw landing tables for the practice claims data. One table per CSV.
+   Raw landing tables for the synthetic claims data. One table per CSV.
 
-   Run this in Lesson 1, AFTER you have created the CLAIMS_DB database
-   and its RAW schema. Safe to re-run: CREATE OR REPLACE drops and
+   Run after 00_setup.sql has created the CLAIMS_DB database and its
+   RAW schema. Safe to re-run: CREATE OR REPLACE drops and
    recreates each table (empty).
 
-   Type choices worth noticing:
+   Type choices:
    - IDs, NPIs, ZIP codes, bill types, place of service, revenue codes
      and procedure/diagnosis codes are VARCHAR, never NUMBER. They are
      labels, not quantities, and several start with a zero

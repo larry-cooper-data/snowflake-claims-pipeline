@@ -1,5 +1,8 @@
+-- 05_marts.sql
+-- Paid claims mart: claims joined to eligibility on the service date; overlapping spans resolved by "newest span wins".
+
 use role sysadmin;
-use warehouse practice_wh;
+use warehouse claims_wh;
 use schema claims_db.raw;
 
 create schema if not exists claims_db.marts;
