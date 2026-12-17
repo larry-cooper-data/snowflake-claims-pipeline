@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """
-Practice healthcare claims dataset generator (self-funded employer plans / TPA style).
+Synthetic healthcare claims dataset generator (self-funded employer plans / TPA style).
 
 Everything in here is fake: people, employers, providers, NPIs and dollar amounts.
 The same seed always produces the same files, so the dataset can be rebuilt any time:
 
-    python3 generate_claims_data.py data
+    python3 generate_claims_data.py data [seeded_issues.json]
+
+The optional second argument writes a JSON list of every data-quality issue seeded into
+the files, so the pipeline's checks can be validated against known answers.
 
 Extract date: 2026-10-15. Claims received through 2026-10-14.
 Service dates: 2025-01-01 through 2026-09-30.
@@ -22,7 +25,7 @@ from datetime import date, timedelta
 SEED = 20261024
 R = random.Random(SEED)
 OUT = sys.argv[1] if len(sys.argv) > 1 else "data"
-SPOILERS = sys.argv[2] if len(sys.argv) > 2 else None
+ISSUES_FILE = sys.argv[2] if len(sys.argv) > 2 else None
 
 AS_OF = date(2026, 10, 14)          # last receipt date in the extract
 FINAL_CUTOFF = AS_OF - timedelta(days=3)   # processed after this = still pended
@@ -30,7 +33,7 @@ SVC_START = date(2025, 1, 1)
 SVC_END = date(2026, 9, 30)
 OPEN_END = date(9999, 12, 31)
 
-PLANT = defaultdict(list)           # planted data problems, for the answer key
+SEEDED = defaultdict(list)          # seeded data-quality issues, written to ISSUES_FILE
 
 # --------------------------------------------------------------------------- helpers
 
@@ -1381,7 +1384,7 @@ def main():
     CLAIMS[:] = [c for c in CLAIMS if SVC_START <= c["frm"] <= SVC_END
                  and ("post_term" in c["flags"] or span_for(c["member"], c["frm"]))]
     # two visits generated for the same person, same doctor, same day, same codes would look like a duplicate
-    # submission; keep only one so the planted duplicates are the only ones
+    # submission; keep only one so the seeded duplicates are the only ones
     seen, kept = set(), []
     for c in CLAIMS:
         key = (c["member"], c["billing"], c["frm"], c["ctype"],
@@ -1391,7 +1394,7 @@ def main():
             kept.append(c)
     CLAIMS[:] = kept
 
-    # ---- planted: duplicate provider records (same NPI, second provider_id); some claims bill under the copy
+    # ---- seeded: duplicate provider records (same NPI, second provider_id); some claims bill under the copy
     indiv = [p for p in PROVIDERS if p["provider_type"] == "INDIVIDUAL" and p["specialty"] in PCP_SPECS]
     alias = {}
     for p in R.sample(indiv, 4):
@@ -1405,7 +1408,7 @@ def main():
         PROVIDERS.append(q)
         PROV[q["provider_id"]] = q
         alias[p["provider_id"]] = q["provider_id"]
-        PLANT["provider_duplicate_npi"].append([p["provider_id"], q["provider_id"], p["npi"]])
+        SEEDED["provider_duplicate_npi"].append([p["provider_id"], q["provider_id"], p["npi"]])
     for c in CLAIMS:
         if c["billing"] in alias and R.random() < 0.4:
             c["billing"] = alias[c["billing"]]
@@ -1414,12 +1417,12 @@ def main():
     for p in R.sample([p for p in PROVIDERS if p["provider_type"] == "INDIVIDUAL" and p["provider_id"] not in alias], 3):
         good = p["npi"]
         p["npi"] = good[:9] + str((int(good[9]) + R.randint(1, 9)) % 10)
-        PLANT["provider_invalid_npi_checksum"].append(p["provider_id"])
+        SEEDED["provider_invalid_npi_checksum"].append(p["provider_id"])
     for p in R.sample([p for p in PROVIDERS if p["provider_type"] == "INDIVIDUAL"], 3):
         p["specialty"] = None
-        PLANT["provider_missing_specialty"].append(p["provider_id"])
+        SEEDED["provider_missing_specialty"].append(p["provider_id"])
 
-    # ---- planted: duplicate member records for 10 dependents
+    # ---- seeded: duplicate member records for 10 dependents
     deps = [m for m in MEMBERS if m["relationship_code"] == "DEP" and MEM_SPANS[m["member_id"]]]
     dup_map = {}
     for m in R.sample(deps, 10):
@@ -1429,7 +1432,7 @@ def main():
         add_span(nm["member_id"], last_span["group_id"], last_span["plan_code"], last_span["coverage_tier"],
                  last_span["effective_date"], last_span["term_date"])
         dup_map[m["member_id"]] = nm["member_id"]
-        PLANT["member_duplicate_records"].append([m["member_id"], nm["member_id"]])
+        SEEDED["member_duplicate_records"].append([m["member_id"], nm["member_id"]])
     for c in CLAIMS:
         if c["member"] in dup_map and R.random() < 0.3:
             nm = dup_map[c["member"]]
@@ -1438,7 +1441,7 @@ def main():
 
     received = receive_and_process()
 
-    # choose planted "paid when it should have been denied" cases
+    # choose seeded "paid when it should have been denied" cases
     post_term = [c for c in received if "post_term" in c["flags"] and c["processed"] <= FINAL_CUTOFF]
     pay_anyway = set(id(c) for c in R.sample(post_term, min(30, len(post_term))))
     dups = [c for c in received if "dup" in c["flags"] and c["processed"] <= FINAL_CUTOFF]
@@ -1493,34 +1496,34 @@ def main():
     for i, c in enumerate(received, 1):
         c["claim_id"] = f"C{c['received'].year % 100:02d}{i:07d}"
 
-    # ---- planted: data problems on the claim extract
+    # ---- seeded: data problems on the claim extract
     paid_prof = [c for c in received if c["status"] == "P" and c["ctype"] == "PROF" and not c["flags"] & {"post_term", "dup"}]
     for i, c in enumerate(R.sample(paid_prof, 15)):
         c["member"] = f"M{9800001 + i:07d}"
-        PLANT["claims_orphan_member_id"].append(c["claim_id"])
-    pool = [c for c in received if c["status"] in ("P", "D") and c["claim_id"] not in PLANT["claims_orphan_member_id"]]
+        SEEDED["claims_orphan_member_id"].append(c["claim_id"])
+    pool = [c for c in received if c["status"] in ("P", "D") and c["claim_id"] not in SEEDED["claims_orphan_member_id"]]
     for c in R.sample(pool, 20):
         c["t_billed"] = money(c["t_billed"] + R.randint(50, 500))
-        PLANT["claims_header_billed_not_equal_lines"].append(c["claim_id"])
-    for c in R.sample([c for c in pool if c["frm"].year == 2026 and c["claim_id"] not in PLANT["claims_header_billed_not_equal_lines"]], 3):
+        SEEDED["claims_header_billed_not_equal_lines"].append(c["claim_id"])
+    for c in R.sample([c for c in pool if c["frm"].year == 2026 and c["claim_id"] not in SEEDED["claims_header_billed_not_equal_lines"]], 3):
         c["frm"] = c["frm"].replace(year=2027)
         c["to"] = c["to"].replace(year=2027)
-        PLANT["claims_service_date_typo_2027"].append(c["claim_id"])
+        SEEDED["claims_service_date_typo_2027"].append(c["claim_id"])
     dotless_provs = set(R.sample([p["provider_id"] for p in PROVIDERS if p["provider_type"] == "INDIVIDUAL"], 8))
     for c in received:
         if c["billing"] in dotless_provs:
             c["dx"] = [x.replace(".", "") for x in c["dx"]]
             c["flags"].add("dotless")
-    PLANT["dx_codes_without_dots_billing_providers"] = sorted(dotless_provs)
-    PLANT["dx_codes_without_dots_claim_count"] = sum(1 for c in received if "dotless" in c["flags"])
-    PLANT["claims_paid_member_not_eligible"] = sorted(c["claim_id"] for c in received
+    SEEDED["dx_codes_without_dots_billing_providers"] = sorted(dotless_provs)
+    SEEDED["dx_codes_without_dots_claim_count"] = sum(1 for c in received if "dotless" in c["flags"])
+    SEEDED["claims_paid_member_not_eligible"] = sorted(c["claim_id"] for c in received
                                                       if id(c) in pay_anyway and c["status"] == "P")
-    PLANT["claims_paid_duplicate_submission"] = sorted(
+    SEEDED["claims_paid_duplicate_submission"] = sorted(
         [c["dup_of"]["claim_id"], c["claim_id"]] for c in received
         if id(c) in pay_dups and c["status"] == "P" and c["dup_of"]["status"] in ("P", "X"))
-    PLANT["claims_denied_duplicate_submission_D02"] = sum(1 for c in received if c.get("denial") == "D02")
+    SEEDED["claims_denied_duplicate_submission_D02"] = sum(1 for c in received if c.get("denial") == "D02")
 
-    # ---- planted: eligibility problems
+    # ---- seeded: eligibility problems
     pc_group = GROUPS[0]["group_id"]
     pc_members = sorted({s["member_id"] for s in SPANS if s["group_id"] == pc_group and s["plan_code"] == "PPO500"
                          and s["term_date"] == d(2025, 12, 31)})
@@ -1528,16 +1531,16 @@ def main():
         for s in MEM_SPANS[mid]:
             if s["plan_code"] == "PPO500" and s["term_date"] == d(2025, 12, 31):
                 s["term_date"] = d(2026, 3, 31)
-        PLANT["eligibility_overlapping_spans_members"].append(mid)
+        SEEDED["eligibility_overlapping_spans_members"].append(mid)
     for mid in R.sample([m["member_id"] for m in MEMBERS if MEM_SPANS[m["member_id"]]], 3):
         s0 = sorted(MEM_SPANS[mid], key=lambda s: s["effective_date"])[-1]
         eff = add_months(max(s0["effective_date"], d(2025, 3, 1)), 2)
         row = add_span(mid, s0["group_id"], s0["plan_code"], s0["coverage_tier"], eff, eff - timedelta(days=1))
         row["bogus"] = True
-        PLANT["eligibility_term_before_effective_members"].append(mid)
+        SEEDED["eligibility_term_before_effective_members"].append(mid)
 
-    # ---- planted: member data quality
-    dup_ids = {x for pair in PLANT["member_duplicate_records"] for x in pair}
+    # ---- seeded: member data quality
+    dup_ids = {x for pair in SEEDED["member_duplicate_records"] for x in pair}
     for m in MEMBERS:
         x = R.random()
         if x < 0.012:
@@ -1550,19 +1553,19 @@ def main():
             m["gender"] = None
         if R.random() < 0.01 and m["member_id"] not in dup_ids:
             m["last_name"] = m["last_name"] + " "
-            PLANT["member_last_name_trailing_space"].append(m["member_id"])
+            SEEDED["member_last_name_trailing_space"].append(m["member_id"])
         if m["address_state"] in LEADING_ZERO_STATES and R.random() < 0.25:
             m["address_zip"] = m["address_zip"].lstrip("0")
-            PLANT["member_zip_lost_leading_zero"].append(m["member_id"])
+            SEEDED["member_zip_lost_leading_zero"].append(m["member_id"])
     for m in R.sample([m for m in MEMBERS if m["relationship_code"] == "DEP"], 5):
         m["birth_date"] = None
-        PLANT["member_missing_birth_date"].append(m["member_id"])
+        SEEDED["member_missing_birth_date"].append(m["member_id"])
 
-    PLANT["members_with_no_eligibility"] = [m["member_id"] for m in MEMBERS if not MEM_SPANS[m["member_id"]]]
+    SEEDED["members_with_no_eligibility"] = [m["member_id"] for m in MEMBERS if not MEM_SPANS[m["member_id"]]]
     write_all(received)
-    if SPOILERS:
-        with open(SPOILERS, "w") as f:
-            json.dump(PLANT, f, indent=1, default=str)
+    if ISSUES_FILE:
+        with open(ISSUES_FILE, "w") as f:
+            json.dump(SEEDED, f, indent=1, default=str)
 
 
 # --------------------------------------------------------------------------- output
@@ -1641,15 +1644,15 @@ def write_all(claims):
         for n, l in enumerate(c["lines"], 1):
             lrows.append([c["claim_id"], n, l["date"], l["code"], l["mod"], l["rev"], l["units"], l["billed"],
                           l["allowed"], l["paid"], l["ded"], l["copay"], l["coins"], l["lstatus"], l["ldenial"]])
-    # planted: the same claim rows extracted twice (12 headers, lines for 8 of them)
+    # seeded: the same claim rows extracted twice (12 headers, lines for 8 of them)
     picks = R.sample(range(len(hrows)), 12)
     for k, i in enumerate(picks):
         cid = hrows[i][0]
-        PLANT["claims_exact_duplicate_rows"].append(cid)
+        SEEDED["claims_exact_duplicate_rows"].append(cid)
         hrows.append(list(hrows[i]))
         if k < 8:
             lrows += [list(r) for r in lrows if r[0] == cid]
-            PLANT["claim_lines_exact_duplicate_rows_for"].append(cid)
+            SEEDED["claim_lines_exact_duplicate_rows_for"].append(cid)
     R.shuffle(hrows)
     write("claims.csv", hdr, hrows)
     write("claim_lines.csv", lhdr, lrows)

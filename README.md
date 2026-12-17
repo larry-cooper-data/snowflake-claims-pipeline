@@ -2,7 +2,7 @@
 
 A layered Snowflake pipeline for medical claims data: raw files are loaded, cleaned and checked for quality problems, then shaped into report-ready tables. It runs on a synthetic dataset of about 8,600 members, 69,000 claims and 109,000 claim lines from a third-party administrator of self-funded health plans.
 
-**Status:** in progress. Core pipeline and dbt project complete; security, data sharing and JSON are next.
+**Status:** complete: pipeline, orchestration, dbt project, security, JSON and data sharing.
 
 ## Architecture
 
@@ -34,6 +34,9 @@ CSV files ──► stage (@landing) ──► RAW ──► STAGING ──► M
   - A Type 2 slowly changing member dimension using hash-based change detection and point-in-time joins
 - **Recovery:** Time Travel and zero-copy cloning to restore a table from before a bad `UPDATE`, swapped back into place with `ALTER TABLE ... SWAP WITH`
 - **Performance:** query profile analysis of partition pruning, cache behavior and warehouse sizing on a 69-million-row test table
+- **Security:** an analyst role that reads the marts but not RAW, future grants, and masking policies that hide member names and show birth dates as the year only (`sql/12_security.sql`).
+- **Semi-structured data:** claims built into nested JSON, unloaded to the stage, loaded back and flattened into a staging view, with totals reconciled (`sql/13_json.sql`).
+- **Data sharing:** secure views and a Snowflake share where each outside partner sees only its own employer groups (`sql/14_sharing.sql`).
 - **Data quality checks:** `sql/10_data_quality_checks.sql` runs six checks after every load and lists the expected result for each.
 - **Orchestration:** a three-step task graph (`sql/11_task_graph.sql`) runs the pipeline nightly:
 
@@ -54,6 +57,7 @@ The STAGING and MARTS layers are also built as a dbt project that runs inside Sn
 | `models/marts/paid_claims.sql` | Joins claims to eligibility with `ref()`, so dbt builds it after its inputs |
 | `models/schema.yml` | 10 tests: unique and not-null keys, accepted claim statuses, every claim's member exists, every paid claim has an employer group. The two known source issues are set to warn. |
 | `snapshots/members_snapshot.sql` | SCD Type 2 history of member records |
+| `profiles.yml` | Connection profile for running dbt inside Snowflake (no credentials stored) |
 
 `dbt build` runs every model and test in dependency order: PASS=14, WARN=2.
 
@@ -92,8 +96,12 @@ claims_dbt/  dbt project: staging and mart models, tests, snapshot
 
 ## Tech
 
-Snowflake (SQL, Snowflake Scripting, stored procedures, streams, tasks and task graphs, Time Travel, cloning), dbt, Python, Git
+Snowflake (SQL, Snowflake Scripting, stored procedures, streams, tasks and task graphs, Time Travel, cloning, role-based access, masking policies, secure views, data sharing, JSON), dbt, Python, Git
 
 ## About the data
 
-All data is synthetic. No real people, providers or claims are included.
+All data is synthetic. No real people, providers or claims are included. The generator seeds known data-quality issues on purpose, so the checks above can be tested against known answers.
+
+## How it was built
+
+Designed and built by Larry Cooper, with help from AI coding assistants.

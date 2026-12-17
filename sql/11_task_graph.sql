@@ -12,7 +12,7 @@
 -- because load_raw() reloads every table in RAW.
 
 use role sysadmin;
-use warehouse practice_wh;
+use warehouse claims_wh;
 
 create schema if not exists claims_db.ops;
 
@@ -34,7 +34,7 @@ create table if not exists claims_db.ops.dq_results (
 --    The six checks from 10_data_quality_checks.sql, logged to
 --    ops.dq_results. If any result is off it raises an error,
 --    which fails the task and stops the graph.
---    Expected values are the issues planted in the dataset.
+--    Expected values are the issues seeded in the dataset.
 -- ============================================================
 create or replace procedure claims_db.ops.run_dq_checks()
   returns varchar
@@ -121,7 +121,7 @@ select * from claims_db.ops.dq_results order by run_at desc, check_name;
 
 -- Root: nightly full reload of the 14 RAW tables
 create or replace task claims_db.ops.t_load_raw
-  warehouse = practice_wh
+  warehouse = claims_wh
   schedule = 'using cron 0 11 * * * UTC'
   suspend_task_after_num_failures = 3
   comment = 'Root: truncate and reload all RAW tables from @landing'
@@ -130,7 +130,7 @@ as
 
 -- Step 2: data quality gate
 create or replace task claims_db.ops.t_dq_checks
-  warehouse = practice_wh
+  warehouse = claims_wh
   comment = 'Runs the six data quality checks; fails the graph if any is off'
   after claims_db.ops.t_load_raw
 as
@@ -138,7 +138,7 @@ as
 
 -- Step 3: publish the report table, only after the checks pass
 create or replace task claims_db.ops.t_publish_paid_claims
-  warehouse = practice_wh
+  warehouse = claims_wh
   comment = 'Materializes marts.paid_claims into a table for reporting'
   after claims_db.ops.t_dq_checks
 as
@@ -154,7 +154,7 @@ from table(claims_db.information_schema.task_dependents(
 -- ============================================================
 -- 4. Test run, by hand
 --    Resume the two child tasks but leave the root suspended, so the
---    nightly schedule doesn't burn trial credits. EXECUTE TASK runs
+--    nightly schedule doesn't spend credits. EXECUTE TASK runs
 --    a suspended root once; suspended child tasks would be skipped.
 -- ============================================================
 alter task claims_db.ops.t_publish_paid_claims resume;

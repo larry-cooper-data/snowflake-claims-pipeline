@@ -1,7 +1,10 @@
+-- 00_setup.sql
+-- Warehouse, database, schemas, CSV file format and the @landing stage.
+
 use role sysadmin;
 
 
-create warehouse practice_wh
+create warehouse claims_wh
 warehouse_size = 'xsmall'
 auto_suspend = 60
 auto_resume = true

@@ -1,3 +1,6 @@
+-- 08_merge.sql
+-- Change-only MERGE into the member dimension, then a Type 2 member history with hash-based change detection and point-in-time joins.
+
 use role sysadmin;
 use database claims_db;
 use schema marts;

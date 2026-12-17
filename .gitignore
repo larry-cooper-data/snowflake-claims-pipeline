@@ -16,10 +16,10 @@ venv/
 *.key
 *.p8
 
-# dbt (for the dbt lesson)
+# dbt
 target/
 dbt_packages/
 logs/
 
-# Generator answer key output
-planted.json
+# Generator output: list of seeded data issues
+seeded_issues.json

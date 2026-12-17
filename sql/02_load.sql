@@ -1,3 +1,5 @@
+-- 02_load.sql
+-- Manual load: one COPY INTO per RAW table from the @landing stage (03 automates this).
 
 list @claims_db.raw.landing;
 

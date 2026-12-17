@@ -1,8 +1,8 @@
--- 12_json.sql
+-- 13_json.sql
 -- Semi-structured data: build JSON, unload it to the stage, load it back, flatten it.
 
 use role sysadmin;
-use warehouse practice_wh;
+use warehouse claims_wh;
 
 -- 1. Build JSON from 100 paid claims (one record per claim, lines nested inside)
 create or replace table claims_db.raw.claims_json as

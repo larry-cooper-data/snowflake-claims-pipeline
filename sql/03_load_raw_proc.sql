@@ -1,5 +1,8 @@
+-- 03_load_raw_proc.sql
+-- load_raw(reload): loops over every RAW table and runs COPY INTO; reload = true truncates first.
+
 use role sysadmin;
-use warehouse practice_wh;
+use warehouse claims_wh;
 use schema claims_db.raw;
 
 create or replace procedure claims_db.raw.load_raw(reload boolean)

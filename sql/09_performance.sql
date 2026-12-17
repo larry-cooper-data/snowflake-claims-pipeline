@@ -1,28 +1,35 @@
-/*Cache            Where it lives	              How long	                                           Cost
-Result cache	   Snowflake’s services layer	  24 hours, if the query text and data are unchanged   Free
-Warehouse cache	   The warehouse’s local disk	  Until the warehouse suspends	                       Speeds up queries that run anyway
-Metadata	       Snowflake’s services layer	  Always	                                           Free (COUNT/MIN/MAX on a table)*/
+-- 09_performance.sql
+-- Performance tests: the three caches, partition pruning on a 69-million-row table,
+-- clustering, and warehouse sizing. Timings in the comments are measured results.
+--
+--   Cache            Where it lives                How long                          Cost
+--   Result cache     Snowflake services layer      24 hours if query and data match  Free
+--   Warehouse cache  The warehouse's local disk    Until the warehouse suspends      Speeds up queries that run anyway
+--   Metadata         Snowflake services layer      Always                            Free (COUNT/MIN/MAX on a table)
 
---Step 1 the result cache
---first run 3.9s, second run 386ms
+use role sysadmin;
+use warehouse claims_wh;
+
+-- 1. Result cache: first run 3.9 s, second run 386 ms
 select group_id, count(*) as claims, sum(total_paid_amt) as paid
 from claims_db.marts.paid_claims
 group by all
 order by paid desc;
 
---Step 2 turing off results cache rerun 762ms
+-- 2. Turn off the result cache and clear the warehouse cache: rerun 762 ms
 alter session set use_cached_result = false;
 
-alter warehouse practice_wh suspend;
+alter warehouse claims_wh suspend;
 
 select count(*), min(service_from_date), max(service_from_date)
 from claims_db.raw.claims;
 
-show warehouses like 'PRACTICE_WH';
+show warehouses like 'CLAIMS_WH';
 
---third cache metadata
+-- 3. Metadata answers COUNT/MIN/MAX without scanning the table (see the query above)
 
 
+-- 4. Build a 69-million-row test table (each claim x 1,000), loaded in service-date order
 create or replace table claims_db.raw.claims_big as
 select c.* replace (
          c.claim_id || '-' || g.n                 as claim_id,
@@ -36,6 +43,7 @@ order by service_from_date;
 select count(*) from claims_db.raw.claims_big;
 
 
+-- 5. Partition pruning: a date filter skips most micro-partitions; a member filter can't
 select count(*), sum(total_paid_amt)
 from claims_db.raw.claims_big
 where service_from_date between '2026-09-01' and '2026-09-30';
@@ -45,6 +53,7 @@ from claims_db.raw.claims_big
 where member_id = 'M0000001';
 
 
+-- 6. The same data sorted by member: now the member filter prunes and the date filter doesn't
 create or replace table claims_db.raw.claims_big_by_member as
 select * from claims_db.raw.claims_big
 order by member_id;
@@ -58,11 +67,12 @@ select count(*), sum(total_paid_amt)
 from claims_db.raw.claims_big_by_member
 where service_from_date between '2026-09-01' and '2026-09-30';
 
+-- 7. How well the table is clustered on service date
 select system$clustering_information('claims_db.raw.claims_big', '(service_from_date)');
 
 alter session set use_cached_result = false;
 
---4.0s --2.3s --3.1s
+-- 8. Warehouse sizing: X-Small 4.0 s, Medium 2.3 s, then 3.1 s back on X-Small
 select member_id,
        count(distinct claim_id)   as claims,
        sum(total_paid_amt)        as paid
@@ -71,11 +81,12 @@ group by member_id
 order by paid desc
 limit 20;
 
-alter warehouse practice_wh set warehouse_size = 'medium';
-alter warehouse practice_wh set warehouse_size = 'xsmall';
+alter warehouse claims_wh set warehouse_size = 'medium';
+alter warehouse claims_wh set warehouse_size = 'xsmall';
 
 
+-- 9. Clean up
 drop table claims_db.raw.claims_big;
 drop table claims_db.raw.claims_big_by_member;
 alter session set use_cached_result = true;
-show warehouses like 'PRACTICE_WH';
+show warehouses like 'CLAIMS_WH';

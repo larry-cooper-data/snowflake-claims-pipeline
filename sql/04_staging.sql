@@ -1,5 +1,8 @@
+-- 04_staging.sql
+-- Staging views: deduplicate, standardize codes, normalize eligibility spans and flag bad records, with checks after each view.
+
 use role sysadmin;
-use warehouse practice_wh;
+use warehouse claims_wh;
 use database claims_db;
 create schema if not exists claims_db.staging;
 
@@ -50,7 +53,6 @@ select count(*) from claims_db.staging.stg_members where last_name <> trim(last_
 
 
 select gender, count(*)
---from claims_db.raw.members
 from claims_db.staging.stg_members
 group by all
 order by 2 desc;
