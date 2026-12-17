@@ -1,0 +1,6 @@
+# Count SQL in the repository language stats (GitHub ignores .sql by default)
+*.sql linguist-detectable=true
+*.sql linguist-language=SQL
+
+# Source data files are not code
+data/** linguist-generated=true
